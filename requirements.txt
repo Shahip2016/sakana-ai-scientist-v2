@@ -1,34 +1,26 @@
-# LLM APIs
-anthropic
-backoff
-openai
-boto3
-botocore
+# Core LLM & API
+openai>=1.35.0
+anthropic>=0.28.0
+backoff>=2.2.1
+boto3>=1.34.0
+requests>=2.32.0
 
-# Visualization
-matplotlib
-pypdf
-pymupdf4llm
-seaborn
+# Data Science & Visualization
+numpy>=1.26.0
+matplotlib>=3.8.0
+seaborn>=0.13.0
 
-# Common Requirements
-numpy
-tiktoken
-tqdm
-rich
-humanize
-dataclasses-json
-funcy
-black
-genson
-shutup
-python-igraph
-coolname
-jsonschema
-omegaconf
-requests
+# PDF & Document Processing
+pypdf>=4.2.0
+pymupdf4llm>=0.0.3
 
-# Optional - for HuggingFace datasets
-# transformers
-# datasets
-# torch --index-url https://download.pytorch.org/whl/cpu
+# Utilities
+tqdm>=4.66.0
+rich>=13.7.0
+humanize>=4.9.0
+funcy>=2.0
+black>=24.0.0
+python-igraph>=0.11.0
+jsonschema>=4.22.0
+omegaconf>=2.3.0
+

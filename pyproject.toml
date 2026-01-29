@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-scientist-v2"
+version = "0.1.0"
+description = "Advanced AI Agent for Automated Scientific Discovery"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [
+    {name = "Sakana AI", email = "info@sakana.ai"},
+]
+dependencies = [
+    "openai>=1.35.0",
+    "anthropic>=0.28.0",
+    "backoff>=2.2.1",
+    "boto3>=1.34.0",
+    "requests>=2.32.0",
+    "numpy>=1.26.0",
+    "tqdm>=4.66.0",
+    "rich>=13.7.0",
+    "matplotlib>=3.8.0",
+    "pypdf>=4.2.0",
+    "pymupdf4llm>=0.0.3",
+    "tenacity>=8.3.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "black",
+    "ruff",
+    "isort",
+    "pytest",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["ai_scientist*"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py310"

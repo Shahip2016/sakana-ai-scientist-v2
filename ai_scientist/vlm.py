@@ -5,12 +5,13 @@ Supports image-based queries for figure review, plot analysis, and visual feedba
 """
 
 import base64
+import mimetypes
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 import openai
-
+from ai_scientist.config import Config
 from ai_scientist.llm import create_client, get_model_family
 from ai_scientist.utils.token_tracker import token_tracker
 
@@ -18,12 +19,6 @@ from ai_scientist.utils.token_tracker import token_tracker
 def encode_image_to_base64(image_path: Union[str, Path]) -> str:
     """
     Encode an image file to base64 string.
-    
-    Args:
-        image_path: Path to the image file
-    
-    Returns:
-        Base64-encoded string
     """
     image_path = Path(image_path)
     
@@ -36,27 +31,11 @@ def encode_image_to_base64(image_path: Union[str, Path]) -> str:
 
 def get_image_media_type(image_path: Union[str, Path]) -> str:
     """
-    Get the media type for an image file.
-    
-    Args:
-        image_path: Path to the image file
-    
-    Returns:
-        Media type string (e.g., 'image/png')
+    Get the media type for an image file using mimetypes.
     """
     image_path = Path(image_path)
-    suffix = image_path.suffix.lower()
-    
-    media_types = {
-        ".png": "image/png",
-        ".jpg": "image/jpeg",
-        ".jpeg": "image/jpeg",
-        ".gif": "image/gif",
-        ".webp": "image/webp",
-        ".bmp": "image/bmp",
-    }
-    
-    return media_types.get(suffix, "image/png")
+    mime_type, _ = mimetypes.guess_type(image_path)
+    return mime_type or "image/png"
 
 
 def query_vlm(
@@ -71,25 +50,16 @@ def query_vlm(
 ) -> Tuple[str, Dict[str, int]]:
     """
     Query a Vision-Language Model with images.
-    
-    Args:
-        prompt: Text prompt to send with the images
-        image_paths: List of paths to images to include
-        model: Model identifier (must support vision)
-        client: Optional pre-created client
-        system_message: Optional system message
-        temperature: Sampling temperature
-        max_tokens: Maximum tokens in response
-        detail: Image detail level ('low', 'high', or 'auto')
-    
-    Returns:
-        Tuple of (response_text, usage_dict)
     """
     if client is None:
         client, model = create_client(model)
-    
-    family = get_model_family(model)
-    
+        
+    model_config = Config.get_model_info(model)
+    family = model_config.family
+
+    if not model_config.supports_vision:
+        raise ValueError(f"Model {model} does not support vision capabilities.")
+
     # Build content with images
     content: List[Dict[str, Any]] = []
     
@@ -122,17 +92,14 @@ def query_vlm(
             })
     
     # Add text prompt
-    if family in ["openai", "gemini"]:
-        content.append({"type": "text", "text": prompt})
-    elif family in ["anthropic", "bedrock"]:
-        content.append({"type": "text", "text": prompt})
+    content.append({"type": "text", "text": prompt})
     
     # Build messages
     messages = [{"role": "user", "content": content}]
     
     try:
         if family in ["openai", "gemini"]:
-            response = _query_openai_vlm(
+            response_text, usage = _query_openai_vlm(
                 client=client,
                 model=model,
                 messages=messages,
@@ -141,7 +108,7 @@ def query_vlm(
                 max_tokens=max_tokens,
             )
         elif family in ["anthropic", "bedrock"]:
-            response = _query_anthropic_vlm(
+            response_text, usage = _query_anthropic_vlm(
                 client=client,
                 model=model,
                 messages=messages,
@@ -150,9 +117,7 @@ def query_vlm(
                 max_tokens=max_tokens,
             )
         else:
-            raise ValueError(f"VLM not supported for model family: {family}")
-        
-        response_text, usage = response
+            raise ValueError(f"VLM not supported for family: {family}")
         
         # Track token usage
         token_tracker.record_usage(
@@ -178,7 +143,6 @@ def _query_openai_vlm(
     temperature: float,
     max_tokens: int,
 ) -> Tuple[str, Dict[str, int]]:
-    """Query OpenAI-compatible VLM APIs."""
     
     full_messages = []
     if system_message:
@@ -209,7 +173,6 @@ def _query_anthropic_vlm(
     temperature: float,
     max_tokens: int,
 ) -> Tuple[str, Dict[str, int]]:
-    """Query Anthropic VLM APIs."""
     
     kwargs: Dict[str, Any] = {
         "model": model,
@@ -244,15 +207,6 @@ def analyze_plots(
 ) -> Tuple[str, Dict[str, int]]:
     """
     Analyze experiment plots using a VLM.
-    
-    Args:
-        plot_paths: Paths to plot images
-        analysis_prompt: Prompt describing what to analyze
-        model: VLM model to use
-        client: Optional pre-created client
-    
-    Returns:
-        Tuple of (analysis_text, usage_dict)
     """
     system_message = """You are an expert data scientist analyzing experimental results.
     Carefully examine the provided plots and provide detailed, actionable insights.
@@ -282,15 +236,6 @@ def review_figure(
 ) -> Dict[str, Any]:
     """
     Review a figure for publication quality.
-    
-    Args:
-        figure_path: Path to the figure image
-        caption: Optional figure caption
-        model: VLM model to use
-        client: Optional pre-created client
-    
-    Returns:
-        Dict with review feedback including scores and suggestions
     """
     prompt = f"""Review this scientific figure for publication quality.
 
@@ -322,11 +267,12 @@ color_score, presentation_score, overall_score, strengths, weaknesses, suggestio
     # Try to parse as JSON
     try:
         import json
-        # Extract JSON from response
         import re
+        # Extract JSON from response
         json_match = re.search(r'\{[\s\S]*\}', response)
         if json_match:
             return json.loads(json_match.group())
+        return json.loads(response)
     except (json.JSONDecodeError, AttributeError):
         pass
     

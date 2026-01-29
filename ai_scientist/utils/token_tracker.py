@@ -9,8 +9,10 @@ import json
 import threading
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
-from typing import Dict, List, Optional, Any
 from functools import wraps
+from typing import Any, Dict, List, Optional
+
+from ai_scientist.config import Config
 
 
 @dataclass
@@ -61,33 +63,6 @@ class TokenTracker:
         self._usage_records: List[TokenUsage] = []
         self._interactions: List[Interaction] = []
         self._usage_lock = threading.Lock()
-        self._model_costs = {
-            # OpenAI pricing (per 1M tokens)
-            "gpt-4o": {"input": 2.50, "output": 10.00},
-            "gpt-4o-2024-05-13": {"input": 2.50, "output": 10.00},
-            "gpt-4o-2024-08-06": {"input": 2.50, "output": 10.00},
-            "gpt-4o-2024-11-20": {"input": 2.50, "output": 10.00},
-            "gpt-4o-mini": {"input": 0.15, "output": 0.60},
-            "gpt-4o-mini-2024-07-18": {"input": 0.15, "output": 0.60},
-            "gpt-4.1": {"input": 2.00, "output": 8.00},
-            "gpt-4.1-mini": {"input": 0.40, "output": 1.60},
-            "o1": {"input": 15.00, "output": 60.00},
-            "o1-2024-12-17": {"input": 15.00, "output": 60.00},
-            "o1-preview": {"input": 15.00, "output": 60.00},
-            "o1-preview-2024-09-12": {"input": 15.00, "output": 60.00},
-            "o1-mini": {"input": 3.00, "output": 12.00},
-            "o1-mini-2024-09-12": {"input": 3.00, "output": 12.00},
-            "o3-mini": {"input": 1.10, "output": 4.40},
-            "o3-mini-2025-01-31": {"input": 1.10, "output": 4.40},
-            # Anthropic Claude (via Bedrock)
-            "claude-3-5-sonnet": {"input": 3.00, "output": 15.00},
-            "anthropic.claude-3-5-sonnet-20241022-v2:0": {"input": 3.00, "output": 15.00},
-            "claude-3-opus": {"input": 15.00, "output": 75.00},
-            "claude-3-haiku": {"input": 0.25, "output": 1.25},
-            # Gemini
-            "gemini-2.0-flash": {"input": 0.075, "output": 0.30},
-            "gemini-2.5-pro": {"input": 1.25, "output": 5.00},
-        }
         self._initialized = True
     
     def record_usage(
@@ -154,8 +129,8 @@ class TokenTracker:
                 summary["total_completion_tokens"] += usage.completion_tokens
                 summary["total_tokens"] += usage.total_tokens
                 
-                # Get model base name for cost lookup
-                model_key = self._get_model_key(usage.model)
+                # Get pricing from Config
+                model_config = Config.get_model_info(usage.model)
                 
                 if usage.model not in summary["by_model"]:
                     summary["by_model"][usage.model] = {
@@ -173,14 +148,12 @@ class TokenTracker:
                 model_summary["total_tokens"] += usage.total_tokens
                 
                 # Calculate cost
-                if model_key in self._model_costs:
-                    costs = self._model_costs[model_key]
-                    cost = (
-                        (usage.prompt_tokens / 1_000_000) * costs["input"] +
-                        (usage.completion_tokens / 1_000_000) * costs["output"]
-                    )
-                    model_summary["estimated_cost_usd"] += cost
-                    summary["estimated_cost_usd"] += cost
+                cost = (
+                    (usage.prompt_tokens / 1_000_000) * model_config.input_cost_per_m +
+                    (usage.completion_tokens / 1_000_000) * model_config.output_cost_per_m
+                )
+                model_summary["estimated_cost_usd"] += cost
+                summary["estimated_cost_usd"] += cost
             
             return summary
     
@@ -198,24 +171,6 @@ class TokenTracker:
                 }
                 for i in self._interactions
             ]
-    
-    def _get_model_key(self, model: str) -> str:
-        """Get the base model key for cost lookup."""
-        # Handle Bedrock models
-        if "anthropic" in model.lower():
-            if "sonnet" in model.lower():
-                return "claude-3-5-sonnet"
-            elif "opus" in model.lower():
-                return "claude-3-opus"
-            elif "haiku" in model.lower():
-                return "claude-3-haiku"
-        
-        # Handle versioned OpenAI models
-        for base_model in self._model_costs:
-            if model.startswith(base_model):
-                return base_model
-        
-        return model
     
     def reset(self):
         """Reset all tracking data."""

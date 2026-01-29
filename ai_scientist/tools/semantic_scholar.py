@@ -12,7 +12,8 @@ import time
 from typing import Any, Dict, List, Optional
 import requests
 
-from .base_tool import BaseTool, ToolResult
+from ai_scientist.tools.base_tool import BaseTool, ToolResult
+from ai_scientist.config import Config
 
 
 class SemanticScholarSearchTool(BaseTool):
@@ -32,7 +33,8 @@ class SemanticScholarSearchTool(BaseTool):
         """
         self.api_key = api_key or os.environ.get("S2_API_KEY")
         self._last_request_time = 0
-        self._min_request_interval = 1.0  # seconds between requests
+        # Default rate limits: 1 request/sec without key, 10 with key (simplified)
+        self._min_request_interval = 0.1 if self.api_key else 1.0
     
     @property
     def name(self) -> str:
@@ -109,7 +111,8 @@ Use this tool to:
             output_lines = [f"Found {len(papers)} relevant papers:\n"]
             
             for i, paper in enumerate(papers, 1):
-                output_lines.append(f"\n{i}. {paper.get('title', 'Unknown Title')}")
+                title = paper.get('title', 'Unknown Title')
+                output_lines.append(f"\n{i}. {title}")
                 
                 authors = paper.get("authors", [])
                 if authors:
@@ -121,13 +124,13 @@ Use this tool to:
                 if paper.get("year"):
                     output_lines.append(f"   Year: {paper['year']}")
                 
-                if paper.get("citationCount"):
+                if paper.get("citationCount") is not None:
                     output_lines.append(f"   Citations: {paper['citationCount']}")
                 
                 if paper.get("abstract"):
-                    abstract = paper["abstract"][:300]
-                    if len(paper["abstract"]) > 300:
-                        abstract += "..."
+                    abstract = paper["abstract"]
+                    if len(abstract) > 300:
+                        abstract = abstract[:300] + "..."
                     output_lines.append(f"   Abstract: {abstract}")
                 
                 if paper.get("url"):
@@ -169,15 +172,6 @@ Use this tool to:
     ) -> List[Dict[str, Any]]:
         """
         Search for papers by query.
-        
-        Args:
-            query: Search query
-            limit: Maximum number of results
-            year: Optional year filter (e.g., "2020-2024")
-            fields: Fields to include in response
-        
-        Returns:
-            List of paper dicts
         """
         self._rate_limit()
         
@@ -196,7 +190,7 @@ Use this tool to:
         
         params = {
             "query": query,
-            "limit": min(limit, 100),  # API max is 100
+            "limit": min(limit, 100),
             "fields": ",".join(fields)
         }
         
@@ -212,8 +206,7 @@ Use this tool to:
             )
             
             if response.status_code == 429:
-                # Rate limited - wait and retry
-                time.sleep(5)
+                time.sleep(5) # Wait longer for rate limit
                 response = requests.get(
                     self.SEARCH_URL,
                     params=params,
@@ -231,15 +224,7 @@ Use this tool to:
             return []
     
     def get_paper_details(self, paper_id: str) -> Optional[Dict[str, Any]]:
-        """
-        Get detailed information about a specific paper.
-        
-        Args:
-            paper_id: Semantic Scholar paper ID
-        
-        Returns:
-            Paper details dict or None
-        """
+        """Number get detailed information about a specific paper."""
         self._rate_limit()
         
         fields = [
@@ -282,20 +267,11 @@ Use this tool to:
     ) -> Dict[str, Any]:
         """
         Check if a research idea is novel by searching for similar papers.
-        
-        Args:
-            idea_title: Title of the research idea
-            idea_abstract: Abstract/description of the idea
-            threshold: Number of similar papers to consider "not novel"
-        
-        Returns:
-            Dict with novelty assessment
         """
         # Search using title
         title_results = self.search_papers(idea_title, limit=10)
         
         # Also search using key terms from abstract
-        # Extract key phrases (simplified approach)
         abstract_words = idea_abstract.split()[:15]
         abstract_query = " ".join(abstract_words)
         abstract_results = self.search_papers(abstract_query, limit=10)
@@ -316,12 +292,14 @@ Use this tool to:
         
         for paper in all_papers:
             paper_title = paper.get("title", "").lower()
-            paper_abstract = paper.get("abstract", "").lower()
             
-            # Simple similarity check (could be improved with embeddings)
+            # Simple similarity check (Levenshtein would be better but keeping it simple)
             title_words = set(idea_title.lower().split())
             paper_title_words = set(paper_title.split())
-            title_overlap = len(title_words & paper_title_words) / max(len(title_words), 1)
+            if not title_words:
+                 title_overlap = 0
+            else:
+                 title_overlap = len(title_words & paper_title_words) / max(len(title_words), 1)
             
             if title_overlap > 0.5:
                 highly_similar.append(paper)
@@ -332,7 +310,7 @@ Use this tool to:
         
         return {
             "is_novel": is_novel,
-            "confidence": "high" if len(highly_similar) == 0 else "medium" if is_novel else "low",
+            "confidence": "high" if not highly_similar else "medium",
             "highly_similar_papers": highly_similar,
             "somewhat_similar_papers": somewhat_similar,
             "total_related_found": len(all_papers),
@@ -344,16 +322,7 @@ Use this tool to:
         }
     
     def get_citations_for_paper(self, paper_id: str, limit: int = 50) -> List[Dict[str, Any]]:
-        """
-        Get papers that cite a given paper.
-        
-        Args:
-            paper_id: Semantic Scholar paper ID
-            limit: Maximum number of citations to return
-        
-        Returns:
-            List of citing paper dicts
-        """
+        """Get papers that cite a given paper."""
         self._rate_limit()
         
         url = f"{self.BASE_URL}/paper/{paper_id}/citations"
@@ -378,16 +347,7 @@ Use this tool to:
             return []
     
     def get_references_for_paper(self, paper_id: str, limit: int = 50) -> List[Dict[str, Any]]:
-        """
-        Get papers referenced by a given paper.
-        
-        Args:
-            paper_id: Semantic Scholar paper ID
-            limit: Maximum number of references to return
-        
-        Returns:
-            List of referenced paper dicts
-        """
+        """Get papers referenced by a given paper."""
         self._rate_limit()
         
         url = f"{self.BASE_URL}/paper/{paper_id}/references"

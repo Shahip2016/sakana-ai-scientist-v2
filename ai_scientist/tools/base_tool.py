@@ -6,17 +6,25 @@ such as literature search, web access, code execution, etc.
 """
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
 
 @dataclass
 class ToolResult:
-    """Result of a tool execution."""
+    """
+    Result of a tool execution.
+    
+    Attributes:
+        success: Whether the execution was successful
+        output: Text output (standard out or result content)
+        error: Error message if failed
+        metadata: Additional structured data
+    """
     success: bool
     output: str
     error: Optional[str] = None
-    metadata: Optional[Dict[str, Any]] = None
+    metadata: Dict[str, Any] = field(default_factory=dict)
 
 
 class BaseTool(ABC):
